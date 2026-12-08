@@ -1,0 +1,220 @@
+package provider
+
+import (
+	"net/netip"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// These rules mirror the Valgrid API's, so a configuration that the API
+// would refuse fails at plan time and equal spellings compare equal.
+
+const (
+	maxLabelLength         = 63
+	maxDomainNameLength    = 253
+	maxRecordContentLength = 2048
+	maxRecordsPerRRSet     = 100
+	maxTTL                 = 2147483647
+	apexName               = "@"
+)
+
+var recordTypes = []string{"A", "AAAA", "CAA", "CNAME", "MX", "NS", "PTR", "SRV", "TXT"}
+
+func isLabel(label string, allowUnderscore bool) bool {
+	if label == "" || len(label) > maxLabelLength || label[0] == '-' || label[len(label)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(label); i++ {
+		character := label[i]
+		switch {
+		case character >= 'a' && character <= 'z', character >= '0' && character <= '9', character == '-':
+		case character == '_' && allowUnderscore:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isDomainName(name string, allowUnderscore bool) bool {
+	if name == "" || len(name) > maxDomainNameLength {
+		return false
+	}
+	for label := range strings.SplitSeq(name, ".") {
+		if !isLabel(label, allowUnderscore) {
+			return false
+		}
+	}
+	return true
+}
+
+// normalizeDomainName lower-cases name, trims it and removes one trailing
+// dot, as the API stores zone names and SOA names.
+func normalizeDomainName(name string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+}
+
+// validZoneName reports whether name is a valid zone name in any spelling.
+func validZoneName(name string) bool {
+	return isDomainName(normalizeDomainName(name), false)
+}
+
+// validHostmaster reports whether name is a valid SOA hostmaster mailbox.
+func validHostmaster(name string) bool {
+	return isDomainName(normalizeDomainName(name), true)
+}
+
+// normalizeRRSetName lower-cases and trims a name relative to the zone; ""
+// and "@" both mean the apex.
+func normalizeRRSetName(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return apexName
+	}
+	return name
+}
+
+// validRRSetName reports whether name is a valid name relative to a zone. A
+// leading "*" label makes a wildcard. Absolute names (with a trailing dot)
+// are refused so that names in state always match the API's.
+func validRRSetName(name string) bool {
+	name = normalizeRRSetName(name)
+	if name == apexName {
+		return true
+	}
+	if strings.HasSuffix(name, ".") || len(name) > maxDomainNameLength {
+		return false
+	}
+	for i, label := range strings.Split(name, ".") {
+		if i == 0 && label == "*" {
+			continue
+		}
+		if !isLabel(label, true) {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeTargetName(target string, allowRoot bool) (string, bool) {
+	target = strings.ToLower(target)
+	if target == "." {
+		return target, allowRoot
+	}
+	return target, isDomainName(strings.TrimSuffix(target, "."), true)
+}
+
+func normalizeUint16(value string) (string, bool) {
+	number, err := strconv.ParseUint(value, 10, 16)
+	if err != nil {
+		return "", false
+	}
+	return strconv.FormatUint(number, 10), true
+}
+
+func isStorableText(value string) bool {
+	if !utf8.ValidString(value) {
+		return false
+	}
+	for _, character := range value {
+		if unicode.IsControl(character) {
+			return false
+		}
+	}
+	return true
+}
+
+// canonicalRecord returns record content in the API's canonical form for an
+// RRSet of recordType (upper case), and false when the API would refuse it.
+func canonicalRecord(recordType, content string) (string, bool) {
+	content = strings.TrimSpace(content)
+	if content == "" || len(content) > maxRecordContentLength || !isStorableText(content) {
+		return "", false
+	}
+	fields := strings.Fields(content)
+	switch recordType {
+	case "A":
+		address, err := netip.ParseAddr(content)
+		if err != nil || !address.Is4() {
+			return "", false
+		}
+		return address.String(), true
+	case "AAAA":
+		address, err := netip.ParseAddr(content)
+		if err != nil || !address.Is6() || address.Zone() != "" {
+			return "", false
+		}
+		return address.String(), true
+	case "CNAME", "NS", "PTR":
+		if len(fields) != 1 {
+			return "", false
+		}
+		return normalizeTargetName(fields[0], false)
+	case "MX":
+		if len(fields) != 2 {
+			return "", false
+		}
+		preference, ok := normalizeUint16(fields[0])
+		if !ok {
+			return "", false
+		}
+		exchange, ok := normalizeTargetName(fields[1], true)
+		return preference + " " + exchange, ok
+	case "SRV":
+		if len(fields) != 4 {
+			return "", false
+		}
+		normalized := make([]string, 0, 4)
+		for _, field := range fields[:3] {
+			number, ok := normalizeUint16(field)
+			if !ok {
+				return "", false
+			}
+			normalized = append(normalized, number)
+		}
+		target, ok := normalizeTargetName(fields[3], true)
+		return strings.Join(append(normalized, target), " "), ok
+	case "CAA":
+		if len(fields) < 3 {
+			return "", false
+		}
+		flags, err := strconv.ParseUint(fields[0], 10, 8)
+		if err != nil {
+			return "", false
+		}
+		tag := strings.ToLower(fields[1])
+		if !isLabel(tag, false) || strings.Contains(tag, "-") {
+			return "", false
+		}
+		value := strings.TrimSpace(content[len(fields[0]):])
+		value = strings.TrimSpace(value[len(fields[1]):])
+		return strconv.FormatUint(flags, 10) + " " + tag + " " + value, true
+	case "TXT":
+		return content, true
+	default:
+		return "", false
+	}
+}
+
+// recordExample returns an example of valid content for recordType, for
+// error messages.
+func recordExample(recordType string) string {
+	switch recordType {
+	case "A":
+		return `"192.0.2.10"`
+	case "AAAA":
+		return `"2001:db8::10"`
+	case "CNAME", "NS", "PTR":
+		return `"host.example.internal."`
+	case "MX":
+		return `"10 mail.example.internal."`
+	case "SRV":
+		return `"10 5 5060 sip.example.internal."`
+	case "CAA":
+		return `"0 issue \"letsencrypt.org\""`
+	default:
+		return `"v=spf1 -all"`
+	}
+}

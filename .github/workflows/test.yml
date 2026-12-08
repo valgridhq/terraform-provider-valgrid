@@ -1,0 +1,27 @@
+# Checks pushes and pull requests to the public repository. Acceptance tests
+# run in the private monorepo, next to the API they test against.
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Check generated docs
+        run: |
+          go tool tfplugindocs generate --provider-name valgrid
+          git diff --exit-code -- docs

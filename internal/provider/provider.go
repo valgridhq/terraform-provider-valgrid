@@ -26,12 +26,19 @@ var _ provider.Provider = (*valgridProvider)(nil)
 
 // New returns a function that creates the provider, for providerserver.
 func New(version string) func() provider.Provider {
+	return NewForProduct("terraform-provider-valgrid", version)
+}
+
+// NewForProduct is New for another tool built on this provider, such as the
+// Pulumi provider: API requests carry product/version as their User-Agent.
+func NewForProduct(product, version string) func() provider.Provider {
 	return func() provider.Provider {
-		return &valgridProvider{version: version}
+		return &valgridProvider{product: product, version: version}
 	}
 }
 
 type valgridProvider struct {
+	product string
 	version string
 }
 
@@ -94,7 +101,7 @@ func (p *valgridProvider) Configure(ctx context.Context, req provider.ConfigureR
 		return
 	}
 
-	c, err := client.New(endpoint, apiKey, fmt.Sprintf("terraform-provider-valgrid/%s", p.version))
+	c, err := client.New(endpoint, apiKey, fmt.Sprintf("%s/%s", p.product, p.version))
 	if err != nil {
 		resp.Diagnostics.AddAttributeError(path.Root("endpoint"), "Invalid Valgrid provider configuration", err.Error())
 		return

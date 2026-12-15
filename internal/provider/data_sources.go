@@ -203,7 +203,7 @@ func (d *userDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, r
 			"first_name": schema.StringAttribute{Computed: true, Description: "First name."},
 			"last_name":  schema.StringAttribute{Computed: true, Description: "Last name."},
 			"team_id":    schema.StringAttribute{Computed: true, Description: "Team of the user."},
-			"role":       schema.StringAttribute{Computed: true, Description: "`owner` or `member`."},
+			"role":       schema.StringAttribute{Computed: true, Description: "`owner`, `admin` or `operator`."},
 			"avatar_url": schema.StringAttribute{Computed: true, Description: "URL of the user's picture; empty when not set."},
 		},
 	}

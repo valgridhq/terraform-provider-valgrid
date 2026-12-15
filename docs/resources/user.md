@@ -34,7 +34,7 @@ resource "valgrid_user" "ada" {
 ### Optional
 
 - `avatar_url` (String) http or https URL of the user's picture.
-- `role` (String) `owner` (can do everything) or `member` (read only). Defaults to `member`.
+- `role` (String) `owner` (can do everything), `admin` (everything except managing users) or `operator` (namespaces, zones and records, and their own API tokens). Defaults to `operator`.
 - `team_id` (String) Team of the user. Defaults to the Default team.
 
 ### Read-Only

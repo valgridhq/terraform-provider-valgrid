@@ -57,7 +57,7 @@ data "valgrid_user" "by_email" {
 					resource.TestCheckResourceAttrPair("data.valgrid_namespace.by_name", "id", "valgrid_namespace.test", "id"),
 					resource.TestCheckResourceAttr("data.valgrid_team.default", "name", "Default"),
 					resource.TestCheckResourceAttrPair("valgrid_user.test", "team_id", "valgrid_team.test", "id"),
-					resource.TestCheckResourceAttr("valgrid_user.test", "role", "member"),
+					resource.TestCheckResourceAttr("valgrid_user.test", "role", "operator"),
 					resource.TestCheckResourceAttrPair("data.valgrid_user.by_email", "id", "valgrid_user.test", "id"),
 				),
 			},

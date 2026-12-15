@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.1 (unreleased)
+
+- Add the `shim` package, which the Valgrid Pulumi provider is built from. No change for Terraform users.
+
+## 0.1.0 (2026-12-08)
 
 First release.
 

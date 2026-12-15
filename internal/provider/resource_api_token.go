@@ -33,6 +33,7 @@ var permissions = []string{
 	"config:read",
 	"agent:read", "agent:write",
 	"token:read", "token:write",
+	"audit:read",
 }
 
 func newAPITokenResource() resource.Resource { return &apiTokenResource{} }

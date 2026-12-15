@@ -31,5 +31,5 @@ data "valgrid_user" "ada" {
 - `avatar_url` (String) URL of the user's picture; empty when not set.
 - `first_name` (String) First name.
 - `last_name` (String) Last name.
-- `role` (String) `owner` or `member`.
+- `role` (String) `owner`, `admin` or `operator`.
 - `team_id` (String) Team of the user.

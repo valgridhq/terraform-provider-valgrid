@@ -77,8 +77,8 @@ func (r *userResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 			"role": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "`owner` (can do everything) or `member` (read only). Defaults to `member`.",
-				Validators:    []validator.String{stringvalidator.OneOf("owner", "member")},
+				Description:   "`owner` (can do everything), `admin` (everything except managing users) or `operator` (namespaces, zones and records, and their own API tokens). Defaults to `operator`.",
+				Validators:    []validator.String{stringvalidator.OneOf("owner", "admin", "operator")},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"avatar_url": schema.StringAttribute{

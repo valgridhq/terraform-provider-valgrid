@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/valgridhq/terraform-provider-valgrid/internal/client"
@@ -23,6 +24,15 @@ func TestCanonicalRecord(t *testing.T) {
 		{"SRV", "10 5 sip.example.internal.", "", false},
 		{"CAA", `0 ISSUE "letsencrypt.org"`, `0 issue "letsencrypt.org"`, true},
 		{"CAA", `0 is-sue "x"`, "", false},
+		{"SSHFP", "4 2 " + strings.Repeat("AB", 32), "4 2 " + strings.Repeat("ab", 32), true},
+		{"SSHFP", "4 2 abcd", "", false},
+		{"TLSA", "3 1 1 " + strings.Repeat("AB", 32), "3 1 1 " + strings.Repeat("ab", 32), true},
+		{"TLSA", "3 1 1 abcd", "", false},
+		{"HTTPS", "1 . port=\"8443\" ALPN=h2 no-default-alpn=\"\"", "1 . alpn=h2 no-default-alpn port=8443", true},
+		{"HTTPS", "0 Pool.Example.", "0 pool.example.", true},
+		{"SVCB", "2 svc key65333 ipv6hint=2001:DB8::1", "2 svc ipv6hint=2001:db8::1 key65333", true},
+		{"HTTPS", "0 svc alpn=h2", "", false},
+		{"HTTPS", "1 . mandatory=port", "", false},
 		{"TXT", "v=spf1 -all", "v=spf1 -all", true},
 		{"TXT", "bad\x01", "", false},
 		{"SOA", "x", "", false},

@@ -30,10 +30,14 @@ var permissions = []string{
 	"team:read", "team:write",
 	"user:read", "user:write",
 	"zone:read", "zone:write",
-	"config:read",
+	"config:read", "config:restore",
 	"agent:read", "agent:write",
 	"token:read", "token:write",
 	"audit:read",
+	"alert:read", "alert:write",
+	"change:read", "change:write", "change:approve",
+	"webhook:read", "webhook:write", "event:read",
+	"sso:read", "sso:write",
 }
 
 func newAPITokenResource() resource.Resource { return &apiTokenResource{} }

@@ -302,3 +302,177 @@ resource "valgrid_api_token" "test" {
 		},
 	})
 }
+
+func TestAccAlertChannels(t *testing.T) {
+	suffix := acctest.RandString(8)
+	config := func(emailName, namespaces string, slackEnabled bool) string {
+		return fmt.Sprintf(`
+resource "valgrid_namespace" "test" {
+  name = "acc-alerts-%[1]s"
+}
+
+resource "valgrid_alert_channel" "email" {
+  kind          = "email"
+  name          = %[2]q
+  email         = "oncall-%[1]s@example.com"
+  namespace_ids = %[3]s
+}
+
+resource "valgrid_alert_channel" "slack" {
+  kind              = "slack"
+  name              = "Ops %[1]s"
+  slack_webhook_url = "https://hooks.slack.com/services/T000/B000/acc%[1]s"
+  enabled           = %[4]t
+}
+`, suffix, emailName, namespaces, slackEnabled)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: config("On-call", "[valgrid_namespace.test.id]", false),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_alert_channel.email", "namespace_ids.#", "1"),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.email", "enabled", "true"),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.slack", "enabled", "false"),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.slack", "slack_webhook_hint", "…"+suffix[len(suffix)-4:]),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.slack", "namespace_ids.#", "0"),
+				),
+			},
+			{
+				// Name, namespaces and enabled change in place.
+				Config: config("On-call team", "[]", true),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("valgrid_alert_channel.email", plancheck.ResourceActionUpdate),
+					plancheck.ExpectResourceAction("valgrid_alert_channel.slack", plancheck.ResourceActionUpdate),
+				}},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_alert_channel.email", "name", "On-call team"),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.email", "namespace_ids.#", "0"),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.slack", "enabled", "true"),
+				),
+			},
+			{
+				ResourceName:            "valgrid_alert_channel.slack",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"slack_webhook_url"},
+			},
+			{
+				ResourceName:      "valgrid_alert_channel.email",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
+func TestAccWebhooks(t *testing.T) {
+	suffix := acctest.RandString(8)
+	// A public address, so the API accepts it without DNS. The endpoint only
+	// wants events this test doesn't cause, so nothing is sent to it.
+	config := func(description, events, namespaces string, enabled bool) string {
+		return fmt.Sprintf(`
+resource "valgrid_namespace" "test" {
+  name = "acc-webhooks-%[1]s"
+}
+
+resource "valgrid_webhook" "test" {
+  url           = "https://93.184.216.34/valgrid-acc-%[1]s"
+  description   = %[2]q
+  event_types   = %[3]s
+  namespace_ids = %[4]s
+  enabled       = %[5]t
+}
+`, suffix, description, events, namespaces, enabled)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: config("Incident bot", `["agent.health_changed"]`, "[valgrid_namespace.test.id]", false),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestMatchResourceAttr("valgrid_webhook.test", "secret", regexp.MustCompile(`^whsec_`)),
+					resource.TestCheckResourceAttr("valgrid_webhook.test", "event_types.#", "1"),
+					resource.TestCheckResourceAttr("valgrid_webhook.test", "namespace_ids.#", "1"),
+					resource.TestCheckResourceAttr("valgrid_webhook.test", "enabled", "false"),
+				),
+			},
+			{
+				// Everything changes in place and the secret stays.
+				Config: config("", `["agent.health_changed", "change_request.*"]`, "[]", true),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("valgrid_webhook.test", plancheck.ResourceActionUpdate),
+				}},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_webhook.test", "description", ""),
+					resource.TestCheckResourceAttr("valgrid_webhook.test", "event_types.#", "2"),
+					resource.TestCheckResourceAttr("valgrid_webhook.test", "namespace_ids.#", "0"),
+					resource.TestCheckResourceAttr("valgrid_webhook.test", "enabled", "true"),
+					resource.TestMatchResourceAttr("valgrid_webhook.test", "secret", regexp.MustCompile(`^whsec_`)),
+				),
+			},
+			{
+				ResourceName:            "valgrid_webhook.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"secret"},
+			},
+		},
+	})
+}
+
+func TestAccWebhookValidation(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: `
+resource "valgrid_webhook" "x" {
+  url         = "http://93.184.216.34/x"
+  event_types = ["*"]
+}
+`,
+				ExpectError: regexp.MustCompile(`https://`),
+			},
+			{
+				Config: `
+resource "valgrid_webhook" "x" {
+  url         = "https://93.184.216.34/x"
+  event_types = ["Zone Created"]
+}
+`,
+				ExpectError: regexp.MustCompile(`event type`),
+			},
+		},
+	})
+}
+
+func TestAccAlertChannelValidation(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: `
+resource "valgrid_alert_channel" "x" {
+  kind = "email"
+  name = "x"
+}`,
+				ExpectError: regexp.MustCompile(`email channel needs email`),
+			},
+			{
+				Config: `
+resource "valgrid_alert_channel" "x" {
+  kind              = "slack"
+  name              = "x"
+  slack_webhook_url = "https://example.com/services/a"
+}`,
+				ExpectError: regexp.MustCompile(`Slack incoming webhook URL`),
+			},
+		},
+	})
+}

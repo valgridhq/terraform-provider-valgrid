@@ -52,7 +52,7 @@ resource "valgrid_rrset" "hosts" {
 ### Required
 
 - `records` (Set of String) Record data in zone file format, such as `10.0.0.10` for A, `10 mail.corp.internal.` for MX or `v=spf1 -all` for TXT. Target names without a trailing dot are relative to the zone. A CNAME has exactly one record.
-- `type` (String) Record type: one of A, AAAA, CAA, CNAME, MX, NS, PTR, SRV, TXT. Changing it creates a new RRSet.
+- `type` (String) Record type: one of A, AAAA, CAA, CNAME, HTTPS, MX, NS, PTR, SRV, SSHFP, SVCB, TLSA, TXT. Changing it creates a new RRSet.
 - `zone_id` (String) Zone of the records. Changing it creates a new RRSet.
 
 ### Optional

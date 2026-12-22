@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.2.0 (2026-12-22)
+
+- New resource `valgrid_alert_channel`: send agent health alerts to an email address or a Slack channel.
+- `valgrid_api_token` accepts the `alert:read` and `alert:write` permissions.
+- New resource `valgrid_webhook`: send the organization's events to an HTTPS endpoint as signed webhooks.
+- `valgrid_api_token` accepts the `webhook:read`, `webhook:write` and `event:read` permissions.
+- `valgrid_api_token` accepts the `sso:read` and `sso:write` permissions.
+
+## 0.1.1 (2026-12-15)
 
 - Add the `shim` package, which the Valgrid Pulumi provider is built from. No change for Terraform users.
 

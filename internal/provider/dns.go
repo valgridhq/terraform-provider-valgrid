@@ -20,7 +20,7 @@ const (
 	apexName               = "@"
 )
 
-var recordTypes = []string{"A", "AAAA", "CAA", "CNAME", "MX", "NS", "PTR", "SRV", "TXT"}
+var recordTypes = []string{"A", "AAAA", "CAA", "CNAME", "HTTPS", "MX", "NS", "PTR", "SRV", "SSHFP", "SVCB", "TLSA", "TXT"}
 
 func isLabel(label string, allowUnderscore bool) bool {
 	if label == "" || len(label) > maxLabelLength || label[0] == '-' || label[len(label)-1] == '-' {
@@ -191,6 +191,12 @@ func canonicalRecord(recordType, content string) (string, bool) {
 		value := strings.TrimSpace(content[len(fields[0]):])
 		value = strings.TrimSpace(value[len(fields[1]):])
 		return strconv.FormatUint(flags, 10) + " " + tag + " " + value, true
+	case "SSHFP":
+		return canonicalSSHFP(fields)
+	case "HTTPS", "SVCB":
+		return canonicalSVCB(fields)
+	case "TLSA":
+		return canonicalTLSA(fields)
 	case "TXT":
 		return content, true
 	default:
@@ -214,7 +220,71 @@ func recordExample(recordType string) string {
 		return `"10 5 5060 sip.example.internal."`
 	case "CAA":
 		return `"0 issue \"letsencrypt.org\""`
+	case "SSHFP":
+		return `"4 2 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"`
+	case "HTTPS":
+		return `"1 . alpn=h2,h3"`
+	case "SVCB":
+		return `"1 dns.example.internal. alpn=dot port=853"`
+	case "TLSA":
+		return `"3 1 1 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"`
 	default:
 		return `"v=spf1 -all"`
 	}
+}
+
+// sshfpFingerprintLengths holds the hexadecimal length of SHA-1 (1) and
+// SHA-256 (2) SSHFP fingerprints.
+var sshfpFingerprintLengths = map[uint64]int{1: 40, 2: 64}
+
+// canonicalSSHFP returns SSHFP content (algorithm type fingerprint) with the
+// fingerprint joined and in lower case, as the API stores it.
+func canonicalSSHFP(fields []string) (string, bool) {
+	if len(fields) < 3 {
+		return "", false
+	}
+	algorithm, err := strconv.ParseUint(fields[0], 10, 8)
+	if err != nil {
+		return "", false
+	}
+	fingerprintType, err := strconv.ParseUint(fields[1], 10, 8)
+	if err != nil {
+		return "", false
+	}
+	fingerprint := strings.ToLower(strings.Join(fields[2:], ""))
+	if len(fingerprint)%2 != 0 || strings.Trim(fingerprint, "0123456789abcdef") != "" {
+		return "", false
+	}
+	if length, known := sshfpFingerprintLengths[fingerprintType]; known && len(fingerprint) != length {
+		return "", false
+	}
+	return strconv.FormatUint(algorithm, 10) + " " + strconv.FormatUint(fingerprintType, 10) + " " + fingerprint, true
+}
+
+// tlsaDigestLengths holds the hexadecimal length of SHA-256 (1) and SHA-512
+// (2) TLSA data.
+var tlsaDigestLengths = map[uint64]int{1: 64, 2: 128}
+
+// canonicalTLSA returns TLSA content (usage selector matching-type data) with
+// the data joined and in lower case, as the API stores it.
+func canonicalTLSA(fields []string) (string, bool) {
+	if len(fields) < 4 {
+		return "", false
+	}
+	numbers := make([]uint64, 3)
+	for i, field := range fields[:3] {
+		number, err := strconv.ParseUint(field, 10, 8)
+		if err != nil {
+			return "", false
+		}
+		numbers[i] = number
+	}
+	data := strings.ToLower(strings.Join(fields[3:], ""))
+	if len(data)%2 != 0 || strings.Trim(data, "0123456789abcdef") != "" {
+		return "", false
+	}
+	if length, known := tlsaDigestLengths[numbers[2]]; known && len(data) != length {
+		return "", false
+	}
+	return strconv.FormatUint(numbers[0], 10) + " " + strconv.FormatUint(numbers[1], 10) + " " + strconv.FormatUint(numbers[2], 10) + " " + data, true
 }

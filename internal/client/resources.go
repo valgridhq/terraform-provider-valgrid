@@ -339,6 +339,100 @@ func (c *Client) DeleteToken(ctx context.Context, id string) error {
 	return remove(ctx, c, "tokens/"+url.PathEscape(id))
 }
 
+// AlertChannel is a place agent health alerts go: an email address or a
+// Slack incoming webhook. The webhook URL is never returned.
+type AlertChannel struct {
+	ID               string    `json:"alert_channel_id"`
+	Kind             string    `json:"kind"`
+	Name             string    `json:"name"`
+	Email            string    `json:"email"`
+	SlackWebhookHint string    `json:"slack_webhook_hint"`
+	NamespaceIDs     []string  `json:"namespace_ids"`
+	Enabled          bool      `json:"enabled"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// AlertChannelCreate creates an alert channel.
+type AlertChannelCreate struct {
+	Kind            string   `json:"kind"`
+	Name            string   `json:"name"`
+	Email           string   `json:"email,omitempty"`
+	SlackWebhookURL string   `json:"slack_webhook_url,omitempty"`
+	NamespaceIDs    []string `json:"namespace_ids"`
+	Enabled         bool     `json:"enabled"`
+}
+
+// AlertChannelUpdate changes an alert channel. Nil fields are not sent.
+type AlertChannelUpdate struct {
+	Name         *string   `json:"name,omitempty"`
+	NamespaceIDs *[]string `json:"namespace_ids,omitempty"`
+	Enabled      *bool     `json:"enabled,omitempty"`
+}
+
+func (c *Client) CreateAlertChannel(ctx context.Context, in AlertChannelCreate) (*AlertChannel, error) {
+	return create[AlertChannel](ctx, c, "alert-channels", in)
+}
+
+func (c *Client) GetAlertChannel(ctx context.Context, id string) (*AlertChannel, error) {
+	return get[AlertChannel](ctx, c, "alert-channels", id)
+}
+
+func (c *Client) UpdateAlertChannel(ctx context.Context, id string, in AlertChannelUpdate) (*AlertChannel, error) {
+	return update[AlertChannel](ctx, c, "alert-channels/"+url.PathEscape(id), in)
+}
+
+func (c *Client) DeleteAlertChannel(ctx context.Context, id string) error {
+	return remove(ctx, c, "alert-channels/"+url.PathEscape(id))
+}
+
+// Webhook is an endpoint that gets the organization's events as signed
+// webhooks. Secret is returned only when it is created.
+type Webhook struct {
+	ID             string    `json:"webhook_id"`
+	URL            string    `json:"url"`
+	Description    string    `json:"description"`
+	EventTypes     []string  `json:"event_types"`
+	NamespaceIDs   []string  `json:"namespace_ids"`
+	Enabled        bool      `json:"enabled"`
+	DisabledReason string    `json:"disabled_reason"`
+	Secret         string    `json:"secret"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// WebhookCreate creates a webhook endpoint.
+type WebhookCreate struct {
+	URL          string   `json:"url"`
+	Description  string   `json:"description"`
+	EventTypes   []string `json:"event_types"`
+	NamespaceIDs []string `json:"namespace_ids"`
+	Enabled      bool     `json:"enabled"`
+}
+
+// WebhookUpdate changes a webhook endpoint. Nil fields are not sent.
+type WebhookUpdate struct {
+	URL          *string   `json:"url,omitempty"`
+	Description  *string   `json:"description,omitempty"`
+	EventTypes   *[]string `json:"event_types,omitempty"`
+	NamespaceIDs *[]string `json:"namespace_ids,omitempty"`
+	Enabled      *bool     `json:"enabled,omitempty"`
+}
+
+func (c *Client) CreateWebhook(ctx context.Context, in WebhookCreate) (*Webhook, error) {
+	return create[Webhook](ctx, c, "webhooks", in)
+}
+
+func (c *Client) GetWebhook(ctx context.Context, id string) (*Webhook, error) {
+	return get[Webhook](ctx, c, "webhooks", id)
+}
+
+func (c *Client) UpdateWebhook(ctx context.Context, id string, in WebhookUpdate) (*Webhook, error) {
+	return update[Webhook](ctx, c, "webhooks/"+url.PathEscape(id), in)
+}
+
+func (c *Client) DeleteWebhook(ctx context.Context, id string) error {
+	return remove(ctx, c, "webhooks/"+url.PathEscape(id))
+}
+
 func create[T any](ctx context.Context, c *Client, path string, in any) (*T, error) {
 	var out T
 	if _, err := c.do(ctx, http.MethodPost, path, nil, in, &out); err != nil {

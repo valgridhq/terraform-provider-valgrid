@@ -12,16 +12,27 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hashicorp/terraform-plugin-log/tflog"
 )
 
 // DefaultEndpoint is the production API.
 const DefaultEndpoint = "https://api.valgrid.io"
 
-// maxAttempts is how often a request is sent when the API asks the client to
-// slow down (429) or, for reads, is briefly unavailable.
+// maxAttempts is how often a read is sent while the API is briefly
+// unavailable. Waiting for the rate limit does not count.
 const maxAttempts = 5
+
+// maxRateLimitWait is how long one request waits in total for the API's rate
+// limit. The limit starts again every minute, but other clients behind the
+// same IP address can use it up first.
+const maxRateLimitWait = 10 * time.Minute
+
+// defaultRetryAfter is the wait after a 429 without a usable Retry-After.
+const defaultRetryAfter = 15 * time.Second
 
 // Client sends authenticated requests to the Valgrid API.
 type Client struct {
@@ -31,6 +42,8 @@ type Client struct {
 	http      *http.Client
 	// backoff returns how long to wait before attempt n (1-based retry count).
 	backoff func(n int) time.Duration
+	// sleep waits for d or until ctx is done.
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // New returns a client for endpoint, such as https://api.valgrid.io, that
@@ -54,6 +67,7 @@ func New(endpoint, apiKey, userAgent string) (*Client, error) {
 		backoff: func(n int) time.Duration {
 			return time.Duration(n*n) * 500 * time.Millisecond
 		},
+		sleep: sleep,
 	}, nil
 }
 
@@ -116,7 +130,9 @@ func (c *Client) send(ctx context.Context, method, target string, body, out any)
 			return nil, fmt.Errorf("encode request: %w", err)
 		}
 	}
-	for attempt := 1; ; attempt++ {
+	attempt := 1
+	var rateLimitWait time.Duration
+	for {
 		var reader io.Reader
 		if payload != nil {
 			reader = bytes.NewReader(payload)
@@ -136,9 +152,10 @@ func (c *Client) send(ctx context.Context, method, target string, body, out any)
 		resp, err := c.http.Do(req)
 		if err != nil {
 			if method == http.MethodGet && attempt < maxAttempts && ctx.Err() == nil {
-				if waitErr := c.wait(ctx, attempt); waitErr != nil {
+				if waitErr := c.sleep(ctx, c.backoff(attempt)); waitErr != nil {
 					return nil, err
 				}
+				attempt++
 				continue
 			}
 			return nil, fmt.Errorf("%s %s: %w", method, req.URL.Path, err)
@@ -148,10 +165,26 @@ func (c *Client) send(ctx context.Context, method, target string, body, out any)
 		if readErr != nil {
 			return nil, fmt.Errorf("%s %s: read response: %w", method, req.URL.Path, readErr)
 		}
-		if retryable(method, resp.StatusCode) && attempt < maxAttempts {
-			if err := c.wait(ctx, attempt); err != nil {
+		// A 429 was refused before any change was made, so every method can
+		// be sent again.
+		if resp.StatusCode == http.StatusTooManyRequests {
+			delay := retryAfter(resp.Header, time.Now())
+			if rateLimitWait+delay <= maxRateLimitWait {
+				tflog.Info(ctx, "Waiting for the Valgrid API's rate limit", map[string]any{
+					"method": method, "path": req.URL.Path, "seconds": delay.Seconds(),
+				})
+				if err := c.sleep(ctx, delay); err != nil {
+					return nil, fmt.Errorf("%s %s: waiting for the rate limit: %w", method, req.URL.Path, err)
+				}
+				rateLimitWait += delay
+				continue
+			}
+		}
+		if method == http.MethodGet && unavailable(resp.StatusCode) && attempt < maxAttempts {
+			if err := c.sleep(ctx, c.backoff(attempt)); err != nil {
 				return nil, err
 			}
+			attempt++
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -166,20 +199,31 @@ func (c *Client) send(ctx context.Context, method, target string, body, out any)
 	}
 }
 
-// retryable reports whether a response with status may be retried. A 429 was
-// refused before any change was made; 502, 503 and 504 are retried for reads.
-func retryable(method string, status int) bool {
+// unavailable reports whether status means the API is briefly unavailable.
+func unavailable(status int) bool {
 	switch status {
-	case http.StatusTooManyRequests:
-		return true
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return method == http.MethodGet
+		return true
 	}
 	return false
 }
 
-func (c *Client) wait(ctx context.Context, attempt int) error {
-	timer := time.NewTimer(c.backoff(attempt))
+// retryAfter returns how long a 429 response asks the client to wait: a
+// number of seconds or an HTTP date. It is at least a second, so a request is
+// never repeated in a tight loop.
+func retryAfter(header http.Header, now time.Time) time.Duration {
+	value := header.Get("Retry-After")
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds >= 0 {
+		return max(time.Duration(seconds)*time.Second, time.Second)
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		return max(date.Sub(now), time.Second)
+	}
+	return defaultRetryAfter
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():

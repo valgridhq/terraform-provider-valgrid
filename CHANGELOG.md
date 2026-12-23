@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (2026-12-23)
+
+- Fix plans and applies that failed with `RATE_LIMIT_EXCEEDED` on larger configurations. The provider now waits as long
+  as the API asks and then continues.
+
 ## 0.2.0 (2026-12-22)
 
 - New resource `valgrid_alert_channel`: send agent health alerts to an email address or a Slack channel.

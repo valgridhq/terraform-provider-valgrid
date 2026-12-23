@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,100 @@ func TestRetries(t *testing.T) {
 	calls.Store(0)
 	if _, err := c.CreateTeam(context.Background(), TeamInput{}); err == nil || calls.Load() != 1 {
 		t.Errorf("a POST that failed with 503 is not retried: %v after %d calls", err, calls.Load())
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	const minute = time.Minute
+	tests := []struct {
+		name       string
+		retryAfter string
+		refusals   int32 // 429 responses before the request succeeds
+		wantErr    bool
+		wantCalls  int32
+		wantWait   time.Duration
+	}{
+		{"waits as long as the API asks", "60", 1, false, 2, minute},
+		{"keeps waiting when others use up the next minutes", "60", 8, false, 9, 8 * minute},
+		{"gives up after ten minutes", "60", 100, true, 11, 10 * minute},
+		{"does not wait when the API asks for too long", "3600", 100, true, 1, 0},
+		{"waits a second when told zero", "0", 1, false, 2, time.Second},
+		{"waits without a header", "", 1, false, 2, defaultRetryAfter},
+		{"waits with an unusable header", "soon", 1, false, 2, defaultRetryAfter},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls atomic.Int32
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]string
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if body["name"] != "ops" {
+					t.Errorf("body = %v, want the same body on every attempt", body)
+				}
+				if calls.Add(1) <= tt.refusals {
+					if tt.retryAfter != "" {
+						w.Header().Set("Retry-After", tt.retryAfter)
+					}
+					w.WriteHeader(http.StatusTooManyRequests)
+					_, _ = fmt.Fprint(w, `{"error":{"code":"RATE_LIMIT_EXCEEDED","message":"Rate limit exceeded"}}`)
+					return
+				}
+				w.WriteHeader(http.StatusCreated)
+				_, _ = fmt.Fprint(w, `{"team_id":"t1"}`)
+			})
+			var waited time.Duration
+			c.sleep = func(_ context.Context, d time.Duration) error {
+				waited += d
+				return nil
+			}
+			name := "ops"
+			_, err := c.CreateTeam(context.Background(), TeamInput{Name: &name})
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("CreateTeam error = %v, want error %v", err, tt.wantErr)
+			}
+			if err != nil && !strings.Contains(err.Error(), "RATE_LIMIT_EXCEEDED") {
+				t.Errorf("error = %v, want the API's error", err)
+			}
+			if calls.Load() != tt.wantCalls || waited != tt.wantWait {
+				t.Errorf("%d calls and %s of waiting, want %d and %s", calls.Load(), waited, tt.wantCalls, tt.wantWait)
+			}
+		})
+	}
+}
+
+func TestRateLimitWaitStopsWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+		time.AfterFunc(50*time.Millisecond, cancel)
+	})
+	start := time.Now()
+	if _, err := c.GetTeam(ctx, "t1"); !errors.Is(err, context.Canceled) {
+		t.Errorf("GetTeam error = %v, want context canceled", err)
+	}
+	if waited := time.Since(start); waited > 10*time.Second {
+		t.Errorf("canceling took %s", waited)
+	}
+}
+
+func TestRetryAfterDate(t *testing.T) {
+	now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		date time.Time
+		want time.Duration
+	}{
+		{"ahead", now.Add(42 * time.Second), 42 * time.Second},
+		{"past", now.Add(-time.Minute), time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			header := http.Header{"Retry-After": {tt.date.Format(http.TimeFormat)}}
+			if got := retryAfter(header, now); got != tt.want {
+				t.Errorf("retryAfter = %s, want %s", got, tt.want)
+			}
+		})
 	}
 }
 

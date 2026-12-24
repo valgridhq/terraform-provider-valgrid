@@ -34,6 +34,10 @@ func TestCanonicalRecord(t *testing.T) {
 		{"HTTPS", "0 svc alpn=h2", "", false},
 		{"HTTPS", "1 . mandatory=port", "", false},
 		{"TXT", "v=spf1 -all", "v=spf1 -all", true},
+		{"TXT", `"v=spf1 -all"`, "v=spf1 -all", true},
+		{"TXT", `"v=DKIM1; p=abc" "def"`, "v=DKIM1; p=abcdef", true},
+		{"TXT", `"quoted" text`, `"quoted" text`, true},
+		{"TXT", `""`, "", false},
 		{"TXT", "bad\x01", "", false},
 		{"SOA", "x", "", false},
 	}

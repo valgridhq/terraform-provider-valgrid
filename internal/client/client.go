@@ -27,8 +27,8 @@ const DefaultEndpoint = "https://api.valgrid.io"
 const maxAttempts = 5
 
 // maxRateLimitWait is how long one request waits in total for the API's rate
-// limit. The limit starts again every minute, but other clients behind the
-// same IP address can use it up first.
+// limit. The limit starts again every minute, but other runs with the
+// same API token can use it up first.
 const maxRateLimitWait = 10 * time.Minute
 
 // defaultRetryAfter is the wait after a 429 without a usable Retry-After.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 (2026-12-24)
+
+- TXT records may be written in quotes, as in a zone file: `"\"v=spf1 -all\""` and `"v=spf1 -all"` mean the same.
+
 ## 0.2.1 (2026-12-23)
 
 - Fix plans and applies that failed with `RATE_LIMIT_EXCEEDED` on larger configurations. The provider now waits as long

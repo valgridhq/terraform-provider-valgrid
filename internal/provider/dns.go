@@ -198,7 +198,8 @@ func canonicalRecord(recordType, content string) (string, bool) {
 	case "TLSA":
 		return canonicalTLSA(fields)
 	case "TXT":
-		return content, true
+		content = unquoteTXT(content)
+		return content, content != "" && isStorableText(content)
 	default:
 		return "", false
 	}
@@ -259,6 +260,47 @@ func canonicalSSHFP(fields []string) (string, bool) {
 		return "", false
 	}
 	return strconv.FormatUint(algorithm, 10) + " " + strconv.FormatUint(fingerprintType, 10) + " " + fingerprint, true
+}
+
+// unquoteTXT reads TXT content written as in a zone file, one or more quoted
+// strings such as "v=spf1 -all", and returns their text joined, without the
+// quotes: \X becomes X and \DDD the byte with that decimal value. Content
+// that isn't written that way is returned as it is.
+func unquoteTXT(content string) string {
+	rest := strings.TrimSpace(content)
+	if rest == "" {
+		return content
+	}
+	var text strings.Builder
+	for rest != "" {
+		if rest[0] != '"' {
+			return content
+		}
+		end := 1
+		for ; end < len(rest) && rest[end] != '"'; end++ {
+			if rest[end] != '\\' {
+				text.WriteByte(rest[end])
+				continue
+			}
+			if end+1 == len(rest) {
+				return content
+			}
+			if end+3 < len(rest) {
+				if value, err := strconv.ParseUint(rest[end+1:end+4], 10, 8); err == nil {
+					text.WriteByte(byte(value))
+					end += 3
+					continue
+				}
+			}
+			end++
+			text.WriteByte(rest[end])
+		}
+		if end >= len(rest) {
+			return content
+		}
+		rest = strings.TrimLeft(rest[end+1:], " \t")
+	}
+	return text.String()
 }
 
 // tlsaDigestLengths holds the hexadecimal length of SHA-256 (1) and SHA-512

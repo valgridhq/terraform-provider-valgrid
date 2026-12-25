@@ -29,6 +29,12 @@ var (
 // slackWebhookPattern is what the API accepts as a Slack incoming webhook.
 var slackWebhookPattern = regexp.MustCompile(`^https://hooks\.slack(-gov)?\.com/services/\S+$`)
 
+// teamsWebhookPattern is what the API accepts as a Teams workflow webhook.
+var teamsWebhookPattern = regexp.MustCompile(`^https://[A-Za-z0-9.-]+\.environment\.api\.powerplatform\.com(:443)?/powerautomate/\S+$`)
+
+// pagerDutyKeyPattern is what the API accepts as a PagerDuty integration key.
+var pagerDutyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9]{32}$`)
+
 func newAlertChannelResource() resource.Resource { return &alertChannelResource{} }
 
 type alertChannelResource struct{ resourceBase }
@@ -40,12 +46,16 @@ type alertChannelModel struct {
 	Email            types.String `tfsdk:"email"`
 	SlackWebhookURL  types.String `tfsdk:"slack_webhook_url"`
 	SlackWebhookHint types.String `tfsdk:"slack_webhook_hint"`
+	TeamsWebhookURL  types.String `tfsdk:"teams_webhook_url"`
+	TeamsWebhookHint types.String `tfsdk:"teams_webhook_hint"`
+	PagerDutyKey     types.String `tfsdk:"pagerduty_integration_key"`
+	PagerDutyKeyHint types.String `tfsdk:"pagerduty_key_hint"`
 	NamespaceIDs     types.Set    `tfsdk:"namespace_ids"`
 	Enabled          types.Bool   `tfsdk:"enabled"`
 }
 
-// fill copies what the API returns. The webhook URL isn't returned, so it
-// stays as it is in the plan or state.
+// fill copies what the API returns. Webhook URLs and keys aren't returned, so they
+// stay as they are in the plan or state.
 func (m *alertChannelModel) fill(channel *client.AlertChannel) {
 	m.ID = types.StringValue(channel.ID)
 	m.Kind = types.StringValue(channel.Kind)
@@ -54,6 +64,8 @@ func (m *alertChannelModel) fill(channel *client.AlertChannel) {
 		m.Email = types.StringValue(channel.Email)
 	}
 	m.SlackWebhookHint = types.StringValue(channel.SlackWebhookHint)
+	m.TeamsWebhookHint = types.StringValue(channel.TeamsWebhookHint)
+	m.PagerDutyKeyHint = types.StringValue(channel.PagerDutyKeyHint)
 	ids := make([]attr.Value, 0, len(channel.NamespaceIDs))
 	for _, id := range channel.NamespaceIDs {
 		ids = append(ids, types.StringValue(id))
@@ -69,8 +81,8 @@ func (r *alertChannelResource) Metadata(_ context.Context, req resource.Metadata
 func (r *alertChannelResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Description: "Sends agent health alerts (an agent stopped checking in, failed to apply its configuration, or fell behind) " +
-			"to an email address or a Slack channel, besides the owners and admins who get them by email. Slack channels need " +
-			"the Pro plan or higher. Changing the kind, address or webhook creates a new channel.",
+			"to an email address, a Slack channel, a Microsoft Teams channel or a PagerDuty service, besides the owners and admins who get them by email. All but email need " +
+			"the Pro plan or higher. Changing the kind, address, webhook or key creates a new channel.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -79,8 +91,8 @@ func (r *alertChannelResource) Schema(_ context.Context, _ resource.SchemaReques
 			},
 			"kind": schema.StringAttribute{
 				Required:      true,
-				Description:   "`email` or `slack`.",
-				Validators:    []validator.String{stringvalidator.OneOf("email", "slack")},
+				Description:   "`email`, `slack`, `teams` or `pagerduty`.",
+				Validators:    []validator.String{stringvalidator.OneOf("email", "slack", "teams", "pagerduty")},
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
 			"name": schema.StringAttribute{
@@ -108,6 +120,32 @@ func (r *alertChannelResource) Schema(_ context.Context, _ resource.SchemaReques
 				Description:   "The last characters of the Slack webhook URL.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
+			"teams_webhook_url": schema.StringAttribute{
+				Optional:  true,
+				Sensitive: true,
+				Description: "Webhook URL of the Microsoft Teams workflow of a `teams` channel " +
+					"(`https://….environment.api.powerplatform.com/…`). Stored and replaced like `slack_webhook_url`.",
+				Validators:    []validator.String{stringvalidator.RegexMatches(teamsWebhookPattern, "must be a Microsoft Teams workflow webhook URL")},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplaceIf(webhookChanged, "A new webhook creates a new channel.", "A new webhook creates a new channel.")},
+			},
+			"teams_webhook_hint": schema.StringAttribute{
+				Computed:      true,
+				Description:   "The last characters of the Teams webhook URL.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"pagerduty_integration_key": schema.StringAttribute{
+				Optional:  true,
+				Sensitive: true,
+				Description: "Integration key of the Events API V2 integration of a `pagerduty` channel's PagerDuty service. " +
+					"Stored and replaced like `slack_webhook_url`.",
+				Validators:    []validator.String{stringvalidator.RegexMatches(pagerDutyKeyPattern, "must be a PagerDuty integration key (32 letters and digits)")},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplaceIf(webhookChanged, "A new key creates a new channel.", "A new key creates a new channel.")},
+			},
+			"pagerduty_key_hint": schema.StringAttribute{
+				Computed:      true,
+				Description:   "The last characters of the PagerDuty integration key.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
 			"namespace_ids": schema.SetAttribute{
 				Optional:    true,
 				Computed:    true,
@@ -126,7 +164,7 @@ func (r *alertChannelResource) Schema(_ context.Context, _ resource.SchemaReques
 	}
 }
 
-// webhookChanged replaces the channel when a configured webhook differs
+// webhookChanged replaces the channel when a configured webhook or key differs
 // from the one in state. An unset webhook (such as after an import, when
 // state has none) changes nothing.
 func webhookChanged(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
@@ -142,18 +180,21 @@ func (r *alertChannelResource) ValidateConfig(ctx context.Context, req resource.
 	if resp.Diagnostics.HasError() || config.Kind.IsUnknown() || config.Kind.IsNull() {
 		return
 	}
-	switch config.Kind.ValueString() {
-	case "email":
-		if config.Email.IsNull() {
-			resp.Diagnostics.AddAttributeError(path.Root("email"), "Missing email", "An email channel needs email.")
-		}
-		if !config.SlackWebhookURL.IsNull() {
-			resp.Diagnostics.AddAttributeError(path.Root("slack_webhook_url"), "Unexpected webhook", "Only a slack channel has slack_webhook_url.")
-		}
-	case "slack":
-		if !config.Email.IsNull() {
-			resp.Diagnostics.AddAttributeError(path.Root("email"), "Unexpected email", "Only an email channel has email.")
-		}
+	kind := config.Kind.ValueString()
+	if kind == "email" && config.Email.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("email"), "Missing email", "An email channel needs email.")
+	}
+	if kind != "email" && !config.Email.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("email"), "Unexpected email", "Only an email channel has email.")
+	}
+	if kind != "slack" && !config.SlackWebhookURL.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("slack_webhook_url"), "Unexpected webhook", "Only a slack channel has slack_webhook_url.")
+	}
+	if kind != "teams" && !config.TeamsWebhookURL.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("teams_webhook_url"), "Unexpected webhook", "Only a teams channel has teams_webhook_url.")
+	}
+	if kind != "pagerduty" && !config.PagerDutyKey.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("pagerduty_integration_key"), "Unexpected key", "Only a pagerduty channel has pagerduty_integration_key.")
 	}
 }
 
@@ -175,6 +216,14 @@ func (r *alertChannelResource) Create(ctx context.Context, req resource.CreateRe
 		resp.Diagnostics.AddAttributeError(path.Root("slack_webhook_url"), "Missing webhook", "A slack channel needs slack_webhook_url.")
 		return
 	}
+	if plan.Kind.ValueString() == "teams" && plan.TeamsWebhookURL.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("teams_webhook_url"), "Missing webhook", "A teams channel needs teams_webhook_url.")
+		return
+	}
+	if plan.Kind.ValueString() == "pagerduty" && plan.PagerDutyKey.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("pagerduty_integration_key"), "Missing key", "A pagerduty channel needs pagerduty_integration_key.")
+		return
+	}
 	ids, ok := namespaceIDs(ctx, plan.NamespaceIDs)
 	if !ok {
 		resp.Diagnostics.AddAttributeError(path.Root("namespace_ids"), "Invalid namespace IDs", "namespace_ids must be strings.")
@@ -185,6 +234,8 @@ func (r *alertChannelResource) Create(ctx context.Context, req resource.CreateRe
 		Name:            plan.Name.ValueString(),
 		Email:           plan.Email.ValueString(),
 		SlackWebhookURL: plan.SlackWebhookURL.ValueString(),
+		TeamsWebhookURL: plan.TeamsWebhookURL.ValueString(),
+		PagerDutyKey:    plan.PagerDutyKey.ValueString(),
 		NamespaceIDs:    ids,
 		Enabled:         plan.Enabled.ValueBool(),
 	})

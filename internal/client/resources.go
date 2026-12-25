@@ -339,14 +339,17 @@ func (c *Client) DeleteToken(ctx context.Context, id string) error {
 	return remove(ctx, c, "tokens/"+url.PathEscape(id))
 }
 
-// AlertChannel is a place agent health alerts go: an email address or a
-// Slack incoming webhook. The webhook URL is never returned.
+// AlertChannel is a place agent health alerts go: an email address, a
+// Slack incoming webhook, a Microsoft Teams workflow webhook or a PagerDuty
+// service. Webhook URLs and keys are never returned.
 type AlertChannel struct {
 	ID               string    `json:"alert_channel_id"`
 	Kind             string    `json:"kind"`
 	Name             string    `json:"name"`
 	Email            string    `json:"email"`
 	SlackWebhookHint string    `json:"slack_webhook_hint"`
+	TeamsWebhookHint string    `json:"teams_webhook_hint"`
+	PagerDutyKeyHint string    `json:"pagerduty_key_hint"`
 	NamespaceIDs     []string  `json:"namespace_ids"`
 	Enabled          bool      `json:"enabled"`
 	UpdatedAt        time.Time `json:"updated_at"`
@@ -358,6 +361,8 @@ type AlertChannelCreate struct {
 	Name            string   `json:"name"`
 	Email           string   `json:"email,omitempty"`
 	SlackWebhookURL string   `json:"slack_webhook_url,omitempty"`
+	TeamsWebhookURL string   `json:"teams_webhook_url,omitempty"`
+	PagerDutyKey    string   `json:"pagerduty_integration_key,omitempty"`
 	NamespaceIDs    []string `json:"namespace_ids"`
 	Enabled         bool     `json:"enabled"`
 }

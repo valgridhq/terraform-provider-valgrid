@@ -324,6 +324,18 @@ resource "valgrid_alert_channel" "slack" {
   slack_webhook_url = "https://hooks.slack.com/services/T000/B000/acc%[1]s"
   enabled           = %[4]t
 }
+
+resource "valgrid_alert_channel" "teams" {
+  kind              = "teams"
+  name              = "Teams %[1]s"
+  teams_webhook_url = "https://default%[1]s.d1.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/x/triggers/manual/paths/invoke?api-version=1&sig=acc%[1]s"
+}
+
+resource "valgrid_alert_channel" "pagerduty" {
+  kind                      = "pagerduty"
+  name                      = "Pager %[1]s"
+  pagerduty_integration_key = "0123456789abcdef01234567%[1]s"
+}
 `, suffix, emailName, namespaces, slackEnabled)
 	}
 	resource.Test(t, resource.TestCase{
@@ -338,6 +350,9 @@ resource "valgrid_alert_channel" "slack" {
 					resource.TestCheckResourceAttr("valgrid_alert_channel.slack", "enabled", "false"),
 					resource.TestCheckResourceAttr("valgrid_alert_channel.slack", "slack_webhook_hint", "…"+suffix[len(suffix)-4:]),
 					resource.TestCheckResourceAttr("valgrid_alert_channel.slack", "namespace_ids.#", "0"),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.teams", "teams_webhook_hint", "…"+suffix[len(suffix)-4:]),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.teams", "slack_webhook_hint", ""),
+					resource.TestCheckResourceAttr("valgrid_alert_channel.pagerduty", "pagerduty_key_hint", "…"+suffix[len(suffix)-4:]),
 				),
 			},
 			{
@@ -358,6 +373,18 @@ resource "valgrid_alert_channel" "slack" {
 				ImportState:             true,
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"slack_webhook_url"},
+			},
+			{
+				ResourceName:            "valgrid_alert_channel.teams",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"teams_webhook_url"},
+			},
+			{
+				ResourceName:            "valgrid_alert_channel.pagerduty",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"pagerduty_integration_key"},
 			},
 			{
 				ResourceName:      "valgrid_alert_channel.email",
@@ -472,6 +499,15 @@ resource "valgrid_alert_channel" "x" {
   slack_webhook_url = "https://example.com/services/a"
 }`,
 				ExpectError: regexp.MustCompile(`Slack incoming webhook URL`),
+			},
+			{
+				Config: `
+resource "valgrid_alert_channel" "x" {
+  kind              = "teams"
+  name              = "x"
+  teams_webhook_url = "https://acme.webhook.office.com/webhookb2/a"
+}`,
+				ExpectError: regexp.MustCompile(`Microsoft Teams workflow webhook URL`),
 			},
 		},
 	})

@@ -2,7 +2,7 @@ terraform {
   required_providers {
     valgrid = {
       source  = "valgridhq/valgrid"
-      version = "~> 0.2"
+      version = "~> 0.3"
     }
   }
 }

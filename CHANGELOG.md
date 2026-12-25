@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2026-12-25)
+
+- `valgrid_alert_channel` can send alerts to a Microsoft Teams channel: `kind = "teams"` with `teams_webhook_url`.
+- `valgrid_alert_channel` can open PagerDuty incidents, closed when the agent recovers: `kind = "pagerduty"` with
+  `pagerduty_integration_key`.
+
 ## 0.2.2 (2026-12-24)
 
 - TXT records may be written in quotes, as in a zone file: `"\"v=spf1 -all\""` and `"v=spf1 -all"` mean the same.

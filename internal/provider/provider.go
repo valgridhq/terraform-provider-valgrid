@@ -121,6 +121,7 @@ func (p *valgridProvider) Resources(context.Context) []func() resource.Resource 
 		newAPITokenResource,
 		newAlertChannelResource,
 		newWebhookResource,
+		newCheckResource,
 	}
 }
 

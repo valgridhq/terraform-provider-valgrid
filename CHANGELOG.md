@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-12-25)
+
+- New resource `valgrid_check`: agents check from inside your network that an internal name resolves and that what it
+  points to answers. Its `failover` changes what the name answers with while the check fails.
+- `valgrid_api_token` accepts the `check:read` and `check:write` permissions.
+
 ## 0.3.0 (2026-12-25)
 
 - `valgrid_alert_channel` can send alerts to a Microsoft Teams channel: `kind = "teams"` with `teams_webhook_url`.

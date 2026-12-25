@@ -512,3 +512,233 @@ resource "valgrid_alert_channel" "x" {
 		},
 	})
 }
+
+func TestAccChecks(t *testing.T) {
+	suffix := acctest.RandString(8)
+	config := func(check string) string {
+		return fmt.Sprintf(`
+resource "valgrid_namespace" "test" {
+  name = "acc-checks-%[1]s"
+}
+
+resource "valgrid_zone" "test" {
+  namespace_id = valgrid_namespace.test.id
+  name         = "acc-checks.internal"
+}
+
+resource "valgrid_agent" "test" {
+  namespace_id = valgrid_namespace.test.id
+  name         = "acc-checks-%[1]s"
+}
+
+resource "valgrid_check" "test" {
+  namespace_id = valgrid_namespace.test.id
+%[2]s
+}
+`, suffix, check)
+	}
+	updated := resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+		plancheck.ExpectResourceAction("valgrid_check.test", plancheck.ResourceActionUpdate),
+	}}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: config(`
+  name     = "Payroll"
+  hostname = "Payroll.${valgrid_zone.test.name}."
+  kind     = "https"
+`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_check.test", "port", "443"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "path", "/"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "skip_tls_verify", "false"),
+					resource.TestCheckResourceAttrSet("valgrid_check.test", "interval_seconds"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "agent_ids.#", "0"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "enabled", "true"),
+				),
+			},
+			{
+				// Respelling the hostname changes nothing.
+				Config: config(`
+  name     = "Payroll"
+  hostname = "payroll.${valgrid_zone.test.name}"
+  kind     = "https"
+`),
+				PlanOnly: true,
+			},
+			{
+				Config: config(`
+  name             = "Payroll page"
+  hostname         = "payroll.${valgrid_zone.test.name}"
+  kind             = "https"
+  port             = 8443
+  path             = "/healthz?full=1"
+  skip_tls_verify  = true
+  interval_seconds = 600
+  agent_ids        = [valgrid_agent.test.id]
+  enabled          = false
+`),
+				ConfigPlanChecks: updated,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_check.test", "name", "Payroll page"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "port", "8443"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "path", "/healthz?full=1"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "skip_tls_verify", "true"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "interval_seconds", "600"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "agent_ids.#", "1"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "enabled", "false"),
+				),
+			},
+			{
+				ResourceName:      "valgrid_check.test",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// The state keeps the first spelling of the hostname.
+				ImportStateVerifyIgnore: []string{"hostname"},
+			},
+			{
+				// Without port and path, the check goes back to the usual ones.
+				Config: config(`
+  name     = "Payroll page"
+  hostname = "payroll.${valgrid_zone.test.name}"
+  kind     = "https"
+`),
+				ConfigPlanChecks: updated,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_check.test", "port", "443"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "path", "/"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "interval_seconds", "600"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "agent_ids.#", "0"),
+				),
+			},
+			{
+				Config: config(`
+  name     = "Payroll page"
+  hostname = "payroll.${valgrid_zone.test.name}"
+  kind     = "tcp"
+  port     = 443
+`),
+				ConfigPlanChecks: updated,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_check.test", "port", "443"),
+					resource.TestCheckNoResourceAttr("valgrid_check.test", "path"),
+				),
+			},
+			{
+				Config: config(`
+  name     = "Payroll page"
+  hostname = "payroll.${valgrid_zone.test.name}"
+  kind     = "dns"
+`),
+				ConfigPlanChecks: updated,
+				Check:            resource.TestCheckNoResourceAttr("valgrid_check.test", "port"),
+			},
+			{
+				ResourceName:      "valgrid_check.test",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// The state keeps the first spelling of the hostname.
+				ImportStateVerifyIgnore: []string{"hostname"},
+			},
+		},
+	})
+}
+
+func TestAccCheckFailover(t *testing.T) {
+	suffix := strings.ToLower(acctest.RandString(8))
+	config := func(failover string) string {
+		return fmt.Sprintf(`
+resource "valgrid_namespace" "test" {
+  name = "acc-failover-%[1]s"
+}
+
+resource "valgrid_zone" "test" {
+  namespace_id = valgrid_namespace.test.id
+  name         = "failover-%[1]s.internal"
+}
+
+resource "valgrid_rrset" "app" {
+  zone_id = valgrid_zone.test.id
+  name    = "app"
+  type    = "A"
+  records = ["10.20.4.17", "10.20.4.18"]
+}
+
+resource "valgrid_check" "test" {
+  namespace_id = valgrid_namespace.test.id
+  name         = "App"
+  hostname     = "app.${valgrid_zone.test.name}"
+  kind         = "https"
+%[2]s
+  depends_on = [valgrid_rrset.app]
+}
+`, suffix, failover)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: config(`  failover = { mode = "backup", backup_address = "10.30.4.17" }`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_check.test", "failover.mode", "backup"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "failover.backup_address", "10.30.4.17"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "failover.switch_back", "after_5_checks"),
+				),
+			},
+			{ResourceName: "valgrid_check.test", ImportState: true, ImportStateVerify: true, ImportStateVerifyIgnore: []string{"hostname"}},
+			{
+				Config: config(`  failover = { mode = "leave_out", switch_back = "never" }`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("valgrid_check.test", "failover.mode", "leave_out"),
+					resource.TestCheckNoResourceAttr("valgrid_check.test", "failover.backup_address"),
+					resource.TestCheckResourceAttr("valgrid_check.test", "failover.switch_back", "never"),
+				),
+			},
+			{
+				Config: config(""),
+				Check:  resource.TestCheckNoResourceAttr("valgrid_check.test", "failover.mode"),
+			},
+		},
+	})
+}
+
+func TestAccCheckValidation(t *testing.T) {
+	tests := []struct {
+		name, check string
+		want        *regexp.Regexp
+	}{
+		{"tcp without a port", `kind = "tcp"`, regexp.MustCompile(`tcp check needs port`)},
+		{"dns with a port", "kind = \"dns\"\n  port = 53", regexp.MustCompile(`dns check has no port`)},
+		{"tcp with a path", "kind = \"tcp\"\n  port = 80\n  path = \"/\"", regexp.MustCompile(`Only an http or https check has path`)},
+		{"http with skip_tls_verify", "kind = \"http\"\n  skip_tls_verify = true", regexp.MustCompile(`Only an https check has\s+skip_tls_verify`)},
+		{"path that needs encoding", "kind = \"http\"\n  path = \"/é\"", regexp.MustCompile(`percent-encoded`)},
+		{"interval too short", "kind = \"dns\"\n  interval_seconds = 10", regexp.MustCompile(`between 60 and 3600`)},
+		{"dns with failover", "kind = \"dns\"\n  failover = { mode = \"leave_out\" }", regexp.MustCompile(`can't have\s+failover`)},
+		{"backup without an address", "kind = \"http\"\n  failover = { mode = \"backup\" }", regexp.MustCompile(`needs\s+backup_address`)},
+		{"address with leave_out", "kind = \"http\"\n  failover = { mode = \"leave_out\", backup_address = \"10.0.0.1\" }", regexp.MustCompile(`Only the mode backup`)},
+		{"long backup address", "kind = \"http\"\n  failover = { mode = \"backup\", backup_address = \"fd00:0::17\" }", regexp.MustCompile(`shortest\s+form`)},
+		{"unknown kind", `kind = "icmp"`, regexp.MustCompile(`must be one of`)},
+	}
+	var steps []resource.TestStep
+	for _, tt := range tests {
+		steps = append(steps, resource.TestStep{
+			Config: fmt.Sprintf(`
+# %s
+resource "valgrid_check" "x" {
+  namespace_id = "0193b7e4-6f1a-7c2e-9d4b-5a6c7d8e9f07"
+  name         = "x"
+  hostname     = "x.corp.internal"
+  %s
+}`, tt.name, tt.check),
+			ExpectError: tt.want,
+		})
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testProviders,
+		Steps:                    steps,
+	})
+}

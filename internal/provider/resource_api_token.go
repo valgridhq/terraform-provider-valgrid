@@ -35,6 +35,7 @@ var permissions = []string{
 	"token:read", "token:write",
 	"audit:read",
 	"alert:read", "alert:write",
+	"check:read", "check:write",
 	"change:read", "change:write", "change:approve",
 	"webhook:read", "webhook:write", "event:read",
 	"sso:read", "sso:write",

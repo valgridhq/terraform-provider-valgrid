@@ -471,3 +471,60 @@ func remove(ctx context.Context, c *Client, path string) error {
 	}
 	return err
 }
+
+// Check is a name that agents look up, and connect to, from inside the
+// customer's network. Port is 0 for a dns check.
+type Check struct {
+	ID              string        `json:"check_id"`
+	NamespaceID     string        `json:"namespace_id"`
+	Name            string        `json:"name"`
+	Hostname        string        `json:"hostname"`
+	Kind            string        `json:"kind"`
+	Port            int64         `json:"port"`
+	Path            string        `json:"path"`
+	SkipTLSVerify   bool          `json:"skip_tls_verify"`
+	IntervalSeconds int64         `json:"interval_seconds"`
+	AgentIDs        []string      `json:"agent_ids"`
+	Enabled         bool          `json:"enabled"`
+	Failover        CheckFailover `json:"failover"`
+}
+
+// CheckFailover is what a check changes in the DNS answer of its name while
+// addresses of it fail. Mode is off, leave_out or backup.
+type CheckFailover struct {
+	Mode          string `json:"mode"`
+	BackupAddress string `json:"backup_address,omitempty"`
+	SwitchBack    string `json:"switch_back,omitempty"`
+}
+
+// CheckInput creates or updates a check. Nil fields are not sent. The
+// namespace can only be set on create.
+type CheckInput struct {
+	NamespaceID     *string        `json:"namespace_id,omitempty"`
+	Name            *string        `json:"name,omitempty"`
+	Hostname        *string        `json:"hostname,omitempty"`
+	Kind            *string        `json:"kind,omitempty"`
+	Port            *int64         `json:"port,omitempty"`
+	Path            *string        `json:"path,omitempty"`
+	SkipTLSVerify   *bool          `json:"skip_tls_verify,omitempty"`
+	IntervalSeconds *int64         `json:"interval_seconds,omitempty"`
+	AgentIDs        *[]string      `json:"agent_ids,omitempty"`
+	Enabled         *bool          `json:"enabled,omitempty"`
+	Failover        *CheckFailover `json:"failover,omitempty"`
+}
+
+func (c *Client) CreateCheck(ctx context.Context, in CheckInput) (*Check, error) {
+	return create[Check](ctx, c, "checks", in)
+}
+
+func (c *Client) GetCheck(ctx context.Context, id string) (*Check, error) {
+	return get[Check](ctx, c, "checks", id)
+}
+
+func (c *Client) UpdateCheck(ctx context.Context, id string, in CheckInput) (*Check, error) {
+	return update[Check](ctx, c, "checks/"+url.PathEscape(id), in)
+}
+
+func (c *Client) DeleteCheck(ctx context.Context, id string) error {
+	return remove(ctx, c, "checks/"+url.PathEscape(id))
+}

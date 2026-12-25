@@ -80,7 +80,7 @@ func (r *alertChannelResource) Metadata(_ context.Context, req resource.Metadata
 
 func (r *alertChannelResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Sends agent health alerts (an agent stopped checking in, failed to apply its configuration, or fell behind) " +
+		Description: "Sends alerts (an agent stopped checking in, failed to apply its configuration, or fell behind; a check failed) " +
 			"to an email address, a Slack channel, a Microsoft Teams channel or a PagerDuty service, besides the owners and admins who get them by email. All but email need " +
 			"the Pro plan or higher. Changing the kind, address, webhook or key creates a new channel.",
 		Attributes: map[string]schema.Attribute{
@@ -151,7 +151,7 @@ func (r *alertChannelResource) Schema(_ context.Context, _ resource.SchemaReques
 				Computed:    true,
 				ElementType: types.StringType,
 				Default:     setdefault.StaticValue(types.SetValueMust(types.StringType, []attr.Value{})),
-				Description: "Namespaces whose agents the channel alerts about. Empty (the default) means every namespace.",
+				Description: "Namespaces whose agents and checks the channel alerts about. Empty (the default) means every namespace.",
 				Validators:  []validator.Set{setvalidator.ValueStringsAre(uuidValidator())},
 			},
 			"enabled": schema.BoolAttribute{

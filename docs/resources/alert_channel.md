@@ -3,12 +3,12 @@
 page_title: "valgrid_alert_channel Resource - valgrid"
 subcategory: ""
 description: |-
-  Sends agent health alerts (an agent stopped checking in, failed to apply its configuration, or fell behind) to an email address, a Slack channel, a Microsoft Teams channel or a PagerDuty service, besides the owners and admins who get them by email. All but email need the Pro plan or higher. Changing the kind, address, webhook or key creates a new channel.
+  Sends alerts (an agent stopped checking in, failed to apply its configuration, or fell behind; a check failed) to an email address, a Slack channel, a Microsoft Teams channel or a PagerDuty service, besides the owners and admins who get them by email. All but email need the Pro plan or higher. Changing the kind, address, webhook or key creates a new channel.
 ---
 
 # valgrid_alert_channel (Resource)
 
-Sends agent health alerts (an agent stopped checking in, failed to apply its configuration, or fell behind) to an email address, a Slack channel, a Microsoft Teams channel or a PagerDuty service, besides the owners and admins who get them by email. All but email need the Pro plan or higher. Changing the kind, address, webhook or key creates a new channel.
+Sends alerts (an agent stopped checking in, failed to apply its configuration, or fell behind; a check failed) to an email address, a Slack channel, a Microsoft Teams channel or a PagerDuty service, besides the owners and admins who get them by email. All but email need the Pro plan or higher. Changing the kind, address, webhook or key creates a new channel.
 
 ## Example Usage
 
@@ -70,7 +70,7 @@ resource "valgrid_alert_channel" "pager" {
 
 - `email` (String) Address of an `email` channel.
 - `enabled` (Boolean) Whether the channel gets alerts. Defaults to true.
-- `namespace_ids` (Set of String) Namespaces whose agents the channel alerts about. Empty (the default) means every namespace.
+- `namespace_ids` (Set of String) Namespaces whose agents and checks the channel alerts about. Empty (the default) means every namespace.
 - `pagerduty_integration_key` (String, Sensitive) Integration key of the Events API V2 integration of a `pagerduty` channel's PagerDuty service. Stored and replaced like `slack_webhook_url`.
 - `slack_webhook_url` (String, Sensitive) Slack incoming webhook URL of a `slack` channel (`https://hooks.slack.com/services/…`). Valgrid stores it encrypted and never returns it, so Terraform keeps it in state and can't see changes made elsewhere; changing it creates a new channel. After an import, the configured URL is stored as is.
 - `teams_webhook_url` (String, Sensitive) Webhook URL of the Microsoft Teams workflow of a `teams` channel (`https://….environment.api.powerplatform.com/…`). Stored and replaced like `slack_webhook_url`.

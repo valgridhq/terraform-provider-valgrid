@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 (2026-12-26)
+
+- The `backup_address` of a `valgrid_check` with failover can be a hostname. The name then answers with a CNAME to it.
+
 ## 0.4.0 (2026-12-25)
 
 - New resource `valgrid_check`: agents check from inside your network that an internal name resolves and that what it

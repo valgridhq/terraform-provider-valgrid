@@ -118,6 +118,14 @@ func canonicalAddress(text string) bool {
 	return err == nil && address.Zone() == "" && !address.Is4In6() && address.String() == text
 }
 
+// canonicalBackup reports whether text is an IP address or a full hostname as
+// the API writes it.
+func canonicalBackup(text string) bool {
+	dot := strings.LastIndexByte(text, '.')
+	hostname := dot > 0 && text == normalizeDomainName(text) && isDomainName(text, true) && strings.Trim(text[dot+1:], "0123456789") != ""
+	return hostname || canonicalAddress(text)
+}
+
 // webCheck reports whether a check of the kind requests a page.
 func webCheck(kind string) bool { return kind == "http" || kind == "https" }
 
@@ -248,11 +256,12 @@ func (r *checkResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 						Validators: []validator.String{stringvalidator.OneOf("leave_out", "backup")},
 					},
 					"backup_address": schema.StringAttribute{
-						Optional:    true,
-						Description: "IP address to answer with. Required for `backup`.",
+						Optional: true,
+						Description: "IP address or full hostname to answer with. Required for `backup`. With a hostname the name answers with a CNAME " +
+							"to it, so it can't be a zone's own name or have records other than A and AAAA.",
 						Validators: []validator.String{domainNameValidator{
-							description: "an IP address in its shortest form, such as 10.30.4.17 or fd00::17",
-							valid:       canonicalAddress,
+							description: "an IP address in its shortest form, such as 10.30.4.17 or fd00::17, or a full hostname in lower case without a trailing dot, such as app2.corp.internal",
+							valid:       canonicalBackup,
 						}},
 					},
 					"switch_back": schema.StringAttribute{

@@ -91,7 +91,7 @@ Required:
 
 Optional:
 
-- `backup_address` (String) IP address to answer with. Required for `backup`.
+- `backup_address` (String) IP address or full hostname to answer with. Required for `backup`. With a hostname the name answers with a CNAME to it, so it can't be a zone's own name or have records other than A and AAAA.
 - `switch_back` (String) When the name goes back to its own addresses once they work again: `after_5_checks` (the default), `after_15_minutes`, `after_1_hour`, or `never` until someone does it.
 
 ## Import

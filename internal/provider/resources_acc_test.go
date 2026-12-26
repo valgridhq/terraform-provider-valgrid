@@ -690,6 +690,10 @@ resource "valgrid_check" "test" {
 			},
 			{ResourceName: "valgrid_check.test", ImportState: true, ImportStateVerify: true, ImportStateVerifyIgnore: []string{"hostname"}},
 			{
+				Config: config(`  failover = { mode = "backup", backup_address = "lb.example.com" }`),
+				Check:  resource.TestCheckResourceAttr("valgrid_check.test", "failover.backup_address", "lb.example.com"),
+			},
+			{
 				Config: config(`  failover = { mode = "leave_out", switch_back = "never" }`),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("valgrid_check.test", "failover.mode", "leave_out"),
@@ -720,6 +724,8 @@ func TestAccCheckValidation(t *testing.T) {
 		{"backup without an address", "kind = \"http\"\n  failover = { mode = \"backup\" }", regexp.MustCompile(`needs\s+backup_address`)},
 		{"address with leave_out", "kind = \"http\"\n  failover = { mode = \"leave_out\", backup_address = \"10.0.0.1\" }", regexp.MustCompile(`Only the mode backup`)},
 		{"long backup address", "kind = \"http\"\n  failover = { mode = \"backup\", backup_address = \"fd00:0::17\" }", regexp.MustCompile(`shortest\s+form`)},
+		{"backup hostname with a dot at the end", "kind = \"http\"\n  failover = { mode = \"backup\", backup_address = \"app2.corp.internal.\" }", regexp.MustCompile(`trailing\s+dot`)},
+		{"mistyped backup address", "kind = \"http\"\n  failover = { mode = \"backup\", backup_address = \"10.0.0.300\" }", regexp.MustCompile(`full\s+hostname`)},
 		{"unknown kind", `kind = "icmp"`, regexp.MustCompile(`must be one of`)},
 	}
 	var steps []resource.TestStep
